@@ -47,6 +47,16 @@ return [
             'report' => false,
         ],
 
+        // Facturación electrónica: fuera de storage/app/private para que los endpoints
+        // existentes (files/private, files) no puedan leer ni borrar estos archivos.
+        'billing' => [
+            'driver' => 'local',
+            'root' => storage_path('app/billing'),
+            'visibility' => 'private',
+            'throw' => true,
+            'report' => false,
+        ],
+
         's3' => [
             'driver' => 's3',
             'key' => env('AWS_ACCESS_KEY_ID'),
