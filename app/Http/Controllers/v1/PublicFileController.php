@@ -27,7 +27,9 @@ class PublicFileController extends Controller
 
         $file = $this->storageService->upload(
             $request->file('file'),
-            $request->validated('directory')
+            $request->validated('directory'),
+            $request->validated('name'),
+            $request->boolean('overwrite')
         );
 
         return response()->json([

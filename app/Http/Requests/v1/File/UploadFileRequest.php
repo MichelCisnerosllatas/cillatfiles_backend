@@ -34,6 +34,17 @@ class UploadFileRequest extends FormRequest
                 //carpinteria/contratos
             ],
 
+            // Opcional: nombre final con extensión (silla-1.jpg). Sin esto se usa un UUID.
+            'name' => [
+                'nullable',
+                'string',
+                'max:150',
+                'regex:/\A[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9]+)?\z/',
+            ],
+
+            // Opcional: reemplazar si ya existe un archivo con ese "name".
+            'overwrite' => ['nullable', 'boolean'],
+
         ];
     }
 
@@ -44,6 +55,7 @@ class UploadFileRequest extends FormRequest
             'file.max' => 'El archivo supera el tamaño permitido.',
             'directory.required' => 'Debe indicar un directorio.',
             'directory.regex' => 'El directorio no es válido.',
+            'name.regex' => 'El nombre solo admite letras, números, guiones y una extensión.',
         ];
     }
 }

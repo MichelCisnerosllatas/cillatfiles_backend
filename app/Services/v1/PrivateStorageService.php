@@ -16,6 +16,9 @@ use Throwable;
  */
 class PrivateStorageService
 {
+    // Carpeta de los comprobantes electrónicos: solo se accede por /billing/files.
+    private const string RESERVED_FOLDER = 'billing';
+
     private FilesystemAdapter $disk;
 
     public function __construct()
@@ -28,8 +31,11 @@ class PrivateStorageService
 
     /**
      * Subir un archivo individual.
+     * Sin $name se guarda con un UUID. Con $name, si ya existe responde 409 salvo $overwrite.
      */
-    public function upload(UploadedFile $file, string $directory): array {
+    public function upload(UploadedFile $file, string $directory, ?string $name = null, bool $overwrite = false): array {
+        self::assertNotReserved($directory);
+
         $extension = strtolower($file->getClientOriginalExtension());
 
         $extension = preg_match(
@@ -37,7 +43,16 @@ class PrivateStorageService
             $extension
         ) ? $extension : 'bin';
 
-        $storedName = Str::uuid()->toString(). '.' . $extension;
+        if ($name !== null) {
+            $extension = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+        }
+
+        $storedName = $name ?? Str::uuid()->toString(). '.' . $extension;
+
+        if ($name !== null && !$overwrite && $this->disk->fileExists($directory . '/' . $name)) {
+            abort(409, 'Ya existe un archivo con ese nombre.');
+        }
+
         $mimeType = $file->getMimeType() ?: 'application/octet-stream';
         $size = $file->getSize();
 
@@ -90,6 +105,8 @@ class PrivateStorageService
      * Verificar si existe un archivo.
      */
     public function exists(string $path): bool {
+        self::assertNotReserved($path);
+
         return $this->disk->fileExists($path);
     }
 
@@ -182,6 +199,15 @@ class PrivateStorageService
 
         if (!$this->disk->delete($path)) {
             throw new RuntimeException('No se pudo eliminar el archivo.');
+        }
+    }
+
+    /**
+     * Impide usar la carpeta de facturación. Sin distinguir mayúsculas: en Windows "Billing" es la misma carpeta.
+     */
+    public static function assertNotReserved(string $path): void {
+        if (strtolower(explode('/', $path)[0]) === self::RESERVED_FOLDER) {
+            abort(403, 'La carpeta billing está reservada para facturación electrónica.');
         }
     }
 

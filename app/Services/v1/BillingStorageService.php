@@ -15,7 +15,8 @@ use Throwable;
  *
  * Ruta lógica (la construye el servidor con metadatos validados; nunca con rutas del cliente):
  *   billing/{ruc}/{sistema}/{entorno_sunat}/{YYYY}/{MM}/{DD}/{tipo}/{identificador}/{categoria}/{archivo}
- * Disco: "billing" (storage/app/billing), separado del disco privado de los endpoints existentes.
+ * Disco: "billing" (storage/app/public/billing). Se abre sin token en APP_URL/storage/{ruta lógica}.
+ * Los demás endpoints no pueden escribir, mover ni borrar en esa carpeta.
  *
  * Garantías: escritura en archivo temporal del mismo directorio + publicación sin sobrescritura,
  * bajo bloqueo por destino. Mismo destino y mismo hash => 200; distinto hash => 409 sin modificar nada.
@@ -47,6 +48,7 @@ class BillingStorageService
         'zip' => ['zip', 'zip', "PK\x03\x04", 'application/zip'],
         'cdr_zip' => ['cdr', 'zip', "PK\x03\x04", 'application/zip'],
         'cdr_xml' => ['cdr', 'xml', '<', 'application/xml'],
+        'qr' => ['qr', 'png', "\x89PNG", 'image/png'],
         'pdf_a4' => ['pdf', 'pdf', '%PDF-', 'application/pdf'],
         'pdf_ticket_80' => ['pdf', 'pdf', '%PDF-', 'application/pdf'],
         'pdf_ticket_58' => ['pdf', 'pdf', '%PDF-', 'application/pdf'],
@@ -211,6 +213,7 @@ class BillingStorageService
         $fileName = match ($fileType) {
             'xml', 'zip' => "{$base}.{$extension}",
             'cdr_zip', 'cdr_xml' => "R-{$base}.{$extension}",
+            'qr' => "{$base}-QR.png",
             'pdf_a4' => "{$base}-A4.pdf",
             'pdf_ticket_80' => "{$base}-TICKET80.pdf",
             'pdf_ticket_58' => "{$base}-TICKET58.pdf",
@@ -270,7 +273,7 @@ class BillingStorageService
                 throw new BillingStorageException('Destino no permitido.', 409);
             }
 
-            if (! is_dir($current) && ! @mkdir($current, 0750) && ! is_dir($current)) {
+            if (! is_dir($current) && ! @mkdir($current, 0755) && ! is_dir($current)) {
                 throw new BillingStorageException('No se pudo crear el directorio de destino.', 503);
             }
         }
@@ -353,7 +356,7 @@ class BillingStorageService
             'size' => filesize($target),
             'checksum' => (string) hash_file('sha256', $target),
             'mime_type' => self::FILE_GROUPS[$fileType][3],
-            'visibility' => 'private',
+            'visibility' => 'public',
         ], fn ($value) => $value !== null);
     }
 

@@ -26,7 +26,9 @@ class PrivateFileController extends Controller
     public function upload(UploadFileRequest $request): JsonResponse {
         $file = $this->storageService->upload(
             $request->file('file'),
-            $request->validated('directory')
+            $request->validated('directory'),
+            $request->validated('name'),
+            $request->boolean('overwrite')
         );
 
         return response()->json([

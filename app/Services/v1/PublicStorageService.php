@@ -6,6 +6,7 @@ use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use RuntimeException;
 use Throwable;
@@ -13,6 +14,7 @@ use Throwable;
 /**
  * Archivos PÚBLICOS → storage/app/public
  * Además de la API, se pueden ver directo por URL: APP_URL/storage/...
+ * La carpeta "billing" (comprobantes) se puede leer, pero aquí no se puede subir ni borrar en ella.
  */
 class PublicStorageService
 {
@@ -28,8 +30,11 @@ class PublicStorageService
 
     /**
      * Subir un archivo individual.
+     * Sin $name se guarda con un UUID. Con $name, si ya existe responde 409 salvo $overwrite.
      */
-    public function upload(UploadedFile $file, string $directory): array {
+    public function upload(UploadedFile $file, string $directory, ?string $name = null, bool $overwrite = false): array {
+        PrivateStorageService::assertNotReserved($directory);
+
         $extension = strtolower($file->getClientOriginalExtension());
 
         $extension = preg_match(
@@ -37,7 +42,18 @@ class PublicStorageService
             $extension
         ) ? $extension : 'bin';
 
-        $storedName = Str::uuid()->toString(). '.' . $extension;
+        if ($name !== null) {
+            $extension = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+        }
+
+        self::assertAllowedExtension($extension);
+
+        $storedName = $name ?? Str::uuid()->toString(). '.' . $extension;
+
+        if ($name !== null && !$overwrite && $this->disk->fileExists($directory . '/' . $name)) {
+            abort(409, 'Ya existe un archivo con ese nombre.');
+        }
+
         $mimeType = $file->getMimeType() ?: 'application/octet-stream';
         $size = $file->getSize();
 
@@ -180,10 +196,23 @@ class PublicStorageService
      * Eliminar un archivo.
      */
     public function delete(string $path): void {
+        PrivateStorageService::assertNotReserved($path);
         $this->ensureExists($path);
 
         if (!$this->disk->delete($path)) {
             throw new RuntimeException('No se pudo eliminar el archivo.');
+        }
+    }
+
+    /**
+     * En público no se guardan archivos que el servidor web podría ejecutar o el navegador
+     * abrir como página (config storage.public_blocked_extensions). En privado se acepta todo.
+     */
+    public static function assertAllowedExtension(string $extension, string $field = 'file'): void {
+        if (in_array(strtolower($extension), config('storage.public_blocked_extensions', []), true)) {
+            throw ValidationException::withMessages([
+                $field => 'Este tipo de archivo no se puede guardar en público. Use privado.',
+            ]);
         }
     }
 

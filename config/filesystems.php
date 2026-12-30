@@ -47,12 +47,13 @@ return [
             'report' => false,
         ],
 
-        // Facturación electrónica: fuera de storage/app/private para que los endpoints
-        // existentes (files/private, files) no puedan leer ni borrar estos archivos.
+        // Facturación electrónica. Está dentro del disco público: cualquiera con la ruta puede abrir el archivo en
+        // APP_URL/storage/billing/... Solo /billing/files puede escribir aquí (ver PublicStorageService).
         'billing' => [
             'driver' => 'local',
-            'root' => storage_path('app/billing'),
-            'visibility' => 'private',
+            'root' => storage_path('app/public/billing'),
+            'url' => rtrim(env('APP_URL', 'http://localhost'), '/').'/storage/billing',
+            'visibility' => 'public',
             'throw' => true,
             'report' => false,
         ],

@@ -11,7 +11,7 @@ Guía, endpoint por endpoint, para los sistemas que guardan archivos en cillatfi
 | Sin token | Solo `GET /api/v1/status` y las **lecturas** de archivos públicos (exists, info, preview, download). |
 | Formato de envío | Las subidas van en `multipart/form-data` porque llevan archivos. Las consultas y eliminaciones van con parámetros en la URL (`?path=…`). Ningún endpoint recibe body JSON. |
 | Archivo | `path` es la ruta relativa que devuelve la subida (ej. `clientes/documentos/0f1e….pdf`). Se usa en todas las demás operaciones. |
-| Límites | 50 MB por archivo (`STORAGE_MAX_FILE_SIZE`, en KB) y 10 archivos por subida múltiple (`STORAGE_MAX_FILES`). En facturación, 10 MB por archivo. |
+| Límites | Tamaño por archivo según `STORAGE_MAX_FILE_SIZE` (en KB; 204800 = 200 MB) y 10 archivos por subida múltiple (`STORAGE_MAX_FILES`). En facturación, 10 MB por archivo. |
 
 Cabeceras de las peticiones con token:
 
@@ -27,10 +27,11 @@ Accept: application/json
 | 200 / 201 | Correcto / archivo creado |
 | 401 | Token ausente o incorrecto |
 | 404 | El archivo no existe |
-| 409 | Facturación: ya hay un archivo distinto en ese destino |
+| 403 | Carpeta `billing`, reservada para facturación |
+| 409 | Ya existe algo en ese destino, o la carpeta no está vacía |
 | 415 | Vista previa de un formato que no se muestra en el navegador |
 | 422 | Validación |
-| 429 | Más de 60 lecturas públicas por minuto desde la misma IP |
+| 429 | Más de 60 lecturas públicas por minuto desde la misma IP, sin token |
 
 **401**
 
@@ -66,7 +67,7 @@ Sin token y sin parámetros.
 
 ## 2. Archivos privados (`storage/app/private`)
 
-Todas las operaciones exigen token. El archivo se guarda con un **nombre UUID** y se conserva la extensión original.
+Todas las operaciones exigen token. El archivo se guarda con un **nombre UUID** y su extensión original, salvo que se envíe `name`. Se acepta cualquier tipo de archivo.
 
 ### 2.1 Subir un archivo
 
@@ -81,8 +82,10 @@ Content-Type: multipart/form-data
 
 | Campo (form-data) | Tipo | Ejemplo | Regla |
 |---|---|---|---|
-| `file` | File | `contrato.pdf` | obligatorio, máx. 50 MB |
+| `file` | File | `contrato.pdf` | obligatorio, máx. `STORAGE_MAX_FILE_SIZE` |
 | `directory` | Text | `clientes/documentos` | obligatorio, letras, números, `-`, `_` separados por `/`, máx. 200 |
+| `name` | Text | `contrato-125.pdf` | opcional, nombre final con extensión. Sin `name` se usa un UUID |
+| `overwrite` | Text | `1` | opcional. Sin esto, si `name` ya existe responde 409 |
 
 **Response 201**
 
@@ -287,6 +290,8 @@ Content-Type: multipart/form-data
 }
 ```
 
+En público no se aceptan archivos ejecutables ni páginas (`php`, `sh`, `html`...; lista en `config/storage.php`): responden 422.
+
 Usa público solo para lo que cualquiera puede ver, como imágenes de productos o logos. Contratos y documentos van en privado.
 
 ---
@@ -316,6 +321,7 @@ La usa **fact_cillat** de forma automática para archivar XML, ZIP, CDR y PDF de
 - **Nombre del archivo:** no se usan nombres UUID. El archivo conserva su nombre oficial (`20XXXXXXXXX-01-F001-1.xml`).
 - **Ruta:** no se envía. El servidor la arma con los metadatos:
   `billing/{ruc}/{sistema}/{entorno_sunat}/{año}/{mes}/{día}/{tipo}/{serie-correlativo}/{xml|zip|cdr|pdf}/{archivo}`.
+- **Dónde queda:** en `storage/app/public/billing/`. Se abre sin token en `{APP_URL}/storage/billing/...`. Los demás endpoints no pueden subir, mover ni borrar ahí: responden 403.
 - **Repeticiones:** subir dos veces el mismo archivo devuelve 200. Si llega uno distinto al mismo destino, responde 409 y el original no se toca.
 
 ### Metadatos (en las tres operaciones)
@@ -328,7 +334,7 @@ La usa **fact_cillat** de forma automática para archivar XML, ZIP, CDR y PDF de
 | `fecha_emision` | `2026-12-18` | fecha del comprobante (define la carpeta) |
 | `tipo_comprobante` | `01` | `01`, `03`, `07`, `08`, `09`, `31`, `20`, `40`, `RC`, `RA` |
 | `identificador` | `F001-1` | `SERIE-CORRELATIVO` (RC/RA: `RC-20261218-1`) |
-| `tipo_archivo` | `xml` | `xml`, `zip`, `cdr_zip`, `cdr_xml`, `pdf_a4` |
+| `tipo_archivo` | `xml` | `xml`, `zip`, `cdr_zip`, `cdr_xml`, `qr`, `pdf_a4` |
 
 **Nombre que debe tener el archivo**, según `tipo_archivo`:
 
@@ -336,6 +342,7 @@ La usa **fact_cillat** de forma automática para archivar XML, ZIP, CDR y PDF de
 |---|---|
 | `xml` / `zip` | `20XXXXXXXXX-01-F001-1.xml` / `.zip` |
 | `cdr_xml` / `cdr_zip` | `R-20XXXXXXXXX-01-F001-1.xml` / `.zip` |
+| `qr` | `20XXXXXXXXX-01-F001-1-QR.png` |
 | `pdf_a4` | `20XXXXXXXXX-01-F001-1-A4.pdf` |
 
 ### 5.1 Subir
@@ -378,7 +385,7 @@ Content-Type: multipart/form-data
     "size": 4123,
     "checksum": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b",
     "mime_type": "application/xml",
-    "visibility": "private"
+    "visibility": "public"
   }
 }
 ```
@@ -420,7 +427,7 @@ Accept: application/json
     "size": 4123,
     "checksum": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b",
     "mime_type": "application/xml",
-    "visibility": "private"
+    "visibility": "public"
   }
 }
 ```
@@ -439,7 +446,7 @@ Accept: application/json
     "size": null,
     "checksum": null,
     "mime_type": null,
-    "visibility": "private"
+    "visibility": "public"
   }
 }
 ```
@@ -491,3 +498,38 @@ $cillat->delete('/api/v1/files/private?path='.urlencode($path));
 - **Token:** guárdalo en el `.env` del sistema cliente, nunca en el código.
 - **Mostrar archivos privados:** no expongas la URL de cillatfiles al navegador del usuario. Tu sistema descarga el archivo con el token y se lo entrega.
 - **Archivos públicos:** se pueden enlazar directamente con `data.url`.
+
+---
+
+## 7. Administrar archivos y carpetas
+
+Para públicos y privados: `{v}` es `public` o `private`. **Todas exigen token.**
+
+| Petición | Parámetros | Qué hace |
+|---|---|---|
+| `GET /api/v1/files/{v}/list` | `directory`, `recursive`? | Lista los archivos de una carpeta |
+| `PATCH /api/v1/files/{v}/move` | `path`, `new_path` | Mueve o renombra un archivo |
+| `GET /api/v1/files/{v}/folders` | `directory`, `recursive`? | Lista las subcarpetas |
+| `POST /api/v1/files/{v}/folders` | `path` | Crea una carpeta |
+| `PATCH /api/v1/files/{v}/folders` | `path`, `new_path` | Mueve o renombra una carpeta |
+| `DELETE /api/v1/files/{v}/folders` | `path`, `force`? | Elimina una carpeta; con contenido exige `force=1` |
+
+- `?` = opcional. Los parámetros van en la URL (`?directory=carpinteria/images&recursive=1`). En `POST` y `PATCH` también pueden ir en JSON.
+- `directory` es obligatorio: no se lista la raíz, donde están las carpetas de todos los proyectos.
+- La carpeta principal de un proyecto (`carpinteria`) no se puede eliminar.
+- Una carpeta devuelve `name`, `path`, `parent`, `files_count`, `folders_count` y `last_modified`.
+
+## 8. Una carpeta por proyecto
+
+Todos los proyectos usan el mismo token, así que cada uno debe trabajar dentro de su carpeta:
+
+```
+storage/app/
+├── public/
+│   ├── billing/                          facturación (solo /billing/files escribe aquí)
+│   └── carpinteria/{images,videos,profile-photos}/
+└── private/
+    └── carpinteria/proformas/{año}/{mes}/
+```
+
+El token va solo en los backends. Los fronts leen lo público con el enlace directo (`{APP_URL}/storage/carpinteria/...`) y piden lo privado a su propio backend.

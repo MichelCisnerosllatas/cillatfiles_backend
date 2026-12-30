@@ -21,7 +21,7 @@ class BillingFileResource extends JsonResource
             'size' => $this->resource['size'] ?? null,
             'checksum' => $this->resource['checksum'] ?? null,
             'mime_type' => $this->resource['mime_type'] ?? null,
-            'visibility' => 'private',
+            'visibility' => 'public',
         ];
     }
 }

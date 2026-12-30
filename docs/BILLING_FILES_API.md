@@ -3,7 +3,8 @@
 Este contrato es para uso interno entre servicios (fact_cillat → cillatfiles). No modifica los endpoints existentes (`files/private`, `files/public`, `files`), que conservan sus nombres UUID y sus respuestas.
 
 - **Autenticación:** `Authorization: Bearer <STORAGE_API_KEY>`, el mismo token de los demás endpoints de cillatfiles. En fact_cillat ese valor va en `STORAGE_SERVICE_TOKEN`.
-- **Disco:** `billing` → `storage/app/billing/`. Está fuera de `storage/app/private`, así que los endpoints existentes no pueden leer ni borrar estos archivos.
+- **Disco:** `billing` → `storage/app/public/billing/`. Los demás endpoints no pueden subir, mover ni borrar ahí: responden 403 con cualquier ruta que empiece en `billing`.
+- **Lectura pública:** el archivo se abre sin token en `{APP_URL}/storage/{path}`, donde `path` es el que devuelve `/upload`. Requiere haber corrido una vez `php artisan storage:link`. Cualquiera que conozca o deduzca la ruta puede abrirlo.
 - **Ruta:** la construye el servidor; no se acepta ninguna ruta del cliente:
 
 ```
@@ -21,7 +22,7 @@ billing/20614448408/festycenter/produccion/2026/12/16/facturas/F001-2733/xml/206
 | `fecha_emision` | `Y-m-d`, fecha válida (fecha de emisión, no de subida) |
 | `tipo_comprobante` | `01` facturas, `03` boletas, `07` notas_credito, `08` notas_debito, `09` guias_remision, `31` guias_remision_transportista, `20` retenciones, `40` percepciones, `RC` resumenes_diarios, `RA` comunicaciones_baja |
 | `identificador` | `SERIE-CORRELATIVO` (`F001-2733`), o para RC/RA `RC-YYYYMMDD-N` |
-| `tipo_archivo` | `xml`, `zip`, `cdr_zip`, `cdr_xml`, `pdf_a4`, `pdf_ticket_80`, `pdf_ticket_58` |
+| `tipo_archivo` | `xml`, `zip`, `cdr_zip`, `cdr_xml`, `qr`, `pdf_a4`, `pdf_ticket_80`, `pdf_ticket_58` |
 
 **Nombre esperado:** `RUC-TIPO-IDENT.xml|.zip`, `R-RUC-TIPO-IDENT.zip|.xml` y `RUC-TIPO-IDENT-A4.pdf`. Para RC/RA es `RUC-IDENT.*`.
 
@@ -49,7 +50,7 @@ Envía `file`, `checksum` (SHA-256 en hexadecimal minúscula) y los metadatos.
 **Respuesta:**
 
 ```json
-{"success":true,"message":"...","data":{"original_name":"...","stored_name":"...","directory":"billing/...","path":"billing/.../archivo.xml","size":123,"checksum":"...","mime_type":"application/xml","visibility":"private"}}
+{"success":true,"message":"...","data":{"original_name":"...","stored_name":"...","directory":"billing/...","path":"billing/.../archivo.xml","size":123,"checksum":"...","mime_type":"application/xml","visibility":"public"}}
 ```
 
 ## GET `/verify?{metadatos}`
@@ -62,7 +63,7 @@ Devuelve 200 con `data.exists`, `size` y `checksum` (SHA-256 recalculado sobre e
 - **404:** no existe.
 - **422 / 401:** validación o token.
 
-fact_cillat convierte esta descarga a JSON Base64 acotado: los clientes externos nunca reciben binarios.
+fact_cillat convierte esta descarga a JSON Base64. El front no la necesita: abre el archivo directo con la lectura pública.
 
 **Límite:** `STORAGE_BILLING_MAX_FILE_SIZE` (KB, por defecto 10240).
 
@@ -97,7 +98,7 @@ El token está definido una sola vez en la colección y las peticiones lo hereda
 
 Normalmente los usa solo fact_cillat. Para probarlos desde Postman:
 
-1. Ajusta los metadatos en las variables y `tipo_archivo` en cada petición (`xml`, `zip`, `cdr_zip`, `cdr_xml`, `pdf_a4`).
+1. Ajusta los metadatos en las variables y `tipo_archivo` en cada petición (`xml`, `zip`, `cdr_zip`, `cdr_xml`, `qr`, `pdf_a4`).
 2. El archivo debe llamarse como el nombre esperado; con los valores iniciales es `20100000009-01-F001-1.xml`. Su primer byte debe ser `<` (XML), `PK` (ZIP) o `%PDF-` (PDF).
 3. `checksum` es el SHA-256 del archivo en **minúsculas**. Postman no puede calcularlo de un archivo adjunto. Obtén el valor con cualquier calculadora SHA-256 de archivos, o en PowerShell con `(Get-FileHash archivo.xml -Algorithm SHA256).Hash.ToLower()`.
 4. **Verificar** y **Descargar** usan los mismos metadatos, en la URL.
@@ -1223,7 +1224,7 @@ Las respuestas binarias (vista previa y descargas) se guardan con **Send and Dow
                     }
                 }
             ],
-            "description": "Lo usa fact_cillat automáticamente. Aquí sirve para revisar o depurar archivos de un comprobante. Cambie tipo_archivo (xml, zip, cdr_zip, cdr_xml, pdf_a4) según el archivo."
+            "description": "Lo usa fact_cillat automáticamente. Aquí sirve para revisar o depurar archivos de un comprobante. Cambie tipo_archivo (xml, zip, cdr_zip, cdr_xml, qr, pdf_a4) según el archivo."
         }
     ]
 }
